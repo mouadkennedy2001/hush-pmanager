@@ -92,6 +92,8 @@ pub fn t(lang: Lang, key: &str) -> &str {
         "wrong_password" => ("كلمة المرور غير صحيحة", "Wrong password"),
         "saved" => ("تم الحفظ", "Saved"),
         "deleted" => ("تم النقل إلى سلة المهملات", "Moved to trash"),
+        "restore" => ("استعادة", "Restore"),
+        "purge" => ("حذف نهائي", "Delete Permanently"),
         "copied" => ("تم النسخ — سيُمسح تلقائياً", "Copied — will auto-clear"),
         "synced" => ("اكتملت المزامنة", "Sync complete"),
         "sync_failed" => ("فشلت المزامنة", "Sync failed"),
@@ -107,9 +109,22 @@ pub fn t(lang: Lang, key: &str) -> &str {
         "clipboard_clear" => ("مسح الحافظة (ثانية)", "Clipboard clear (seconds)"),
         "providers" => ("خدمات المزامنة", "Sync Providers"),
         "add_provider_hint" => (
-            "أضف JSONBin / Supabase / WebDAV / Git من سطر الأوامر: provider add",
-            "Add JSONBin / Supabase / WebDAV / Git from CLI: provider add",
+            "أضف JSONBin / Supabase / WebDAV / Git / REST من سطر الأوامر: provider add",
+            "Add JSONBin / Supabase / WebDAV / Git / REST from CLI: provider add",
         ),
+        "attachments" => ("المرفقات", "Attachments"),
+        "generate_password" => ("توليد كلمة مرور جديدة", "Generate New Password"),
+        "update_available" => ("يتوفر تحديث جديد", "Update Available"),
+        "update_now" => ("تحديث الآن", "Update Now"),
+        "update_later" => ("لاحقاً", "Later"),
+        "update_checking" => ("جارٍ فحص التحديثات…", "Checking for updates…"),
+        "update_up_to_date" => ("أنت على أحدث إصدار", "You are up to date"),
+        "update_failed" => ("تعذّر فحص التحديثات", "Could not check for updates"),
+        "update_downloading" => (
+            "جارٍ تنزيل التحديث وتثبيته…",
+            "Downloading and installing update…",
+        ),
+        "check_updates" => ("فحص التحديثات", "Check for Updates"),
         _ => (key, key),
     };
     match lang {
@@ -134,7 +149,20 @@ mod tests {
 
     #[test]
     fn translations_exist() {
-        for k in ["unlock", "search", "all_items", "save", "sync_now"] {
+        for k in [
+            "unlock",
+            "search",
+            "all_items",
+            "save",
+            "sync_now",
+            "attachments",
+            "generate_password",
+            "update_available",
+            "update_now",
+            "check_updates",
+            "restore",
+            "purge",
+        ] {
             assert_ne!(t(Lang::Ar, k), k);
             assert_ne!(t(Lang::En, k), k);
             assert_ne!(t(Lang::Ar, k), t(Lang::En, k));

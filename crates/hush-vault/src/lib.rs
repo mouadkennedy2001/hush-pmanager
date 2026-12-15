@@ -330,6 +330,18 @@ impl VaultService {
             .into_iter()
             .find(|i| i.title == id_or_title || i.id == id_or_title))
     }
+    /// Like [`Self::find`] but also matches trashed items by title.
+    /// Needed by restore/purge flows, where the target is by definition
+    /// in the trash and plain `find` (active items only) would miss it.
+    pub fn find_including_deleted(&mut self, id_or_title: &str) -> Result<Option<VaultItem>> {
+        if let Some(i) = self.get_item(id_or_title)? {
+            return Ok(Some(i));
+        }
+        Ok(self
+            .list_items(true)?
+            .into_iter()
+            .find(|i| i.title == id_or_title || i.id == id_or_title))
+    }
     pub fn list_items(&mut self, include_deleted: bool) -> Result<Vec<VaultItem>> {
         self.touch_activity();
         let mut stmt = self

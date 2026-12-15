@@ -1,7 +1,7 @@
 //! hush-sync — sync providers. Providers only ever transport opaque
 //! ciphertext records; they can never read vault contents.
 //! Providers: JSONBin.io, Supabase (PostgREST), WebDAV/Nextcloud, Git repo,
-//! Dropbox, Google Drive, local folder, in-memory (tests/demo).
+//! Dropbox, Google Drive, local folder, generic REST API, in-memory (tests/demo).
 
 pub mod web;
 
@@ -394,6 +394,137 @@ impl SyncProvider for SupabaseProvider {
     }
 }
 
+// ------------------------------------------------------------- REST API ---
+/// Generic REST sync against any HTTP endpoint the user controls.
+///
+/// Contract (payloads are always the encrypted [`VaultSnapshot`] JSON):
+/// - `GET {endpoint}` returns `200` with snapshot JSON, or `404` for an empty vault.
+/// - `PUT {endpoint}` expects the snapshot JSON as its request body.
+/// - A `{vault_id}` placeholder inside the endpoint is replaced with the vault id, so one endpoint can serve several vaults: `https://sync.example.com/vaults/{vault_id}`.
+/// - Auth: header `auth_header` (option, default `Authorization`) with value `{auth_prefix}{token}` (option `auth_prefix`, default `Bearer `); the token is the provider secret (`secret_env` preferred) and is sent only when non-empty.
+/// - GET responses may wrap the snapshot in a `data`, `record`, `snapshot`, `vault` or `result` object; it is unwrapped automatically.
+///
+/// Any tiny server implementing GET/PUT works (Cloudflare Worker, a home
+/// HTTP server, a VPS script…). The server only ever sees ciphertext.
+pub struct RestApiProvider {
+    name: String,
+    endpoint: String,
+    token: String,
+    auth_header: String,
+    auth_prefix: String,
+}
+impl RestApiProvider {
+    pub fn new(
+        name: String,
+        endpoint: String,
+        token: String,
+        auth_header: String,
+        auth_prefix: String,
+    ) -> Self {
+        Self {
+            name,
+            endpoint: endpoint.trim().to_string(),
+            token,
+            auth_header: if auth_header.trim().is_empty() {
+                "Authorization".into()
+            } else {
+                auth_header.trim().to_string()
+            },
+            auth_prefix: if auth_prefix.is_empty() {
+                "Bearer ".into()
+            } else {
+                auth_prefix
+            },
+        }
+    }
+    fn url_for(&self, vault_id: &str) -> String {
+        self.endpoint.replace("{vault_id}", vault_id)
+    }
+    fn check_endpoint(&self) -> Result<()> {
+        if self.endpoint.is_empty() {
+            Err(SyncError::Invalid(format!(
+                "provider {}: REST endpoint missing (endpoint)",
+                self.name
+            )))
+        } else {
+            Ok(())
+        }
+    }
+    fn auth(&self, req: reqwest::blocking::RequestBuilder) -> reqwest::blocking::RequestBuilder {
+        if self.token.is_empty() {
+            req
+        } else {
+            req.header(
+                self.auth_header.as_str(),
+                format!("{}{}", self.auth_prefix, self.token),
+            )
+        }
+    }
+    fn unwrap_snapshot(v: &serde_json::Value, vault_id: &str) -> Result<VaultSnapshot> {
+        if v.get("vault_id").is_some() || v.get("records").is_some() {
+            return serde_json::from_value(v.clone()).map_err(|e| SyncError::Parse(e.to_string()));
+        }
+        for key in ["data", "record", "snapshot", "vault", "result"] {
+            if let Some(inner) = v.get(key) {
+                if inner.get("vault_id").is_some() || inner.get("records").is_some() {
+                    return serde_json::from_value(inner.clone())
+                        .map_err(|e| SyncError::Parse(e.to_string()));
+                }
+            }
+        }
+        Ok(VaultSnapshot::empty(vault_id))
+    }
+}
+impl SyncProvider for RestApiProvider {
+    fn name(&self) -> &str {
+        &self.name
+    }
+    fn kind(&self) -> ProviderKind {
+        ProviderKind::RestApi
+    }
+    fn pull(&self, vault_id: &str) -> Result<VaultSnapshot> {
+        self.check_endpoint()?;
+        let url = self.url_for(vault_id);
+        let resp = self
+            .auth(http_client()?.get(&url))
+            .header("Accept", "application/json")
+            .send()
+            .map_err(|e| SyncError::Http(e.to_string()))?;
+        let status = resp.status();
+        if status.as_u16() == 404 {
+            return Ok(VaultSnapshot::empty(vault_id));
+        }
+        if !status.is_success() {
+            return Err(SyncError::Http(format!(
+                "REST pull HTTP {status}: {}",
+                resp.text().unwrap_or_default()
+            )));
+        }
+        let v: serde_json::Value = resp.json().map_err(|e| SyncError::Http(e.to_string()))?;
+        Self::unwrap_snapshot(&v, vault_id)
+    }
+    fn push(&self, snapshot: &VaultSnapshot) -> Result<()> {
+        self.check_endpoint()?;
+        let url = self.url_for(&snapshot.vault_id);
+        let body = serde_json::to_string(snapshot).map_err(|e| SyncError::Parse(e.to_string()))?;
+        let resp = self
+            .auth(http_client()?.put(&url))
+            .header("Content-Type", "application/json")
+            .body(body)
+            .send()
+            .map_err(|e| SyncError::Http(e.to_string()))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(SyncError::Http(format!(
+                "REST push HTTP {}: {}",
+                resp.status(),
+                resp.text().unwrap_or_default()
+            )))
+        }
+    }
+}
+
 // ---------------------------------------------------------------- Factory ---
 pub fn provider_from_config(cfg: &ProviderConfig) -> Result<Box<dyn SyncProvider>> {
     let secret = cfg.resolved_secret();
@@ -447,6 +578,13 @@ pub fn provider_from_config(cfg: &ProviderConfig) -> Result<Box<dyn SyncProvider
             };
             Box::new(LocalFolderProvider::new(cfg.name.clone(), dir))
         }
+        ProviderKind::RestApi => Box::new(RestApiProvider::new(
+            cfg.name.clone(),
+            cfg.endpoint.clone(),
+            secret,
+            opt("auth_header"),
+            opt("auth_prefix"),
+        )),
     };
     Ok(boxed)
 }
@@ -497,5 +635,42 @@ mod tests {
         let pulled = mem.pull(v.vault_id()).unwrap();
         assert_eq!(pulled.records.len(), snap.records.len());
         let _ = std::fs::remove_file(&db);
+    }
+
+    #[test]
+    fn rest_url_and_unwrap() {
+        let p = RestApiProvider::new(
+            "r".into(),
+            "https://sync.example.com/v/{vault_id}".into(),
+            "tok".into(),
+            String::new(),
+            String::new(),
+        );
+        assert_eq!(p.url_for("abc"), "https://sync.example.com/v/abc");
+        assert_eq!(p.auth_header, "Authorization");
+        assert_eq!(p.auth_prefix, "Bearer ");
+
+        // bare snapshot
+        let bare = serde_json::json!({"vault_id": "abc", "records": []});
+        assert_eq!(
+            RestApiProvider::unwrap_snapshot(&bare, "abc")
+                .unwrap()
+                .vault_id,
+            "abc"
+        );
+        // wrapped snapshot
+        let wrapped = serde_json::json!({"data": {"vault_id": "abc", "records": []}});
+        assert_eq!(
+            RestApiProvider::unwrap_snapshot(&wrapped, "abc")
+                .unwrap()
+                .vault_id,
+            "abc"
+        );
+        // anything else = empty
+        let other = serde_json::json!({"hello": "world"});
+        assert!(RestApiProvider::unwrap_snapshot(&other, "abc")
+            .unwrap()
+            .records
+            .is_empty());
     }
 }

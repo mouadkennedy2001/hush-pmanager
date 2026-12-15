@@ -158,6 +158,35 @@ pub fn run(cmd: Command, vault_path: PathBuf) -> CliResult<()> {
             );
             return Ok(());
         }
+        Command::Update { apply } => {
+            match crate::update::check_latest() {
+                Ok(Some(info)) => {
+                    println!(
+                        "update available: {} -> {} (v{}, {})",
+                        crate::update::current_version(),
+                        info.tag,
+                        info.version,
+                        info.page_url
+                    );
+                    if *apply {
+                        crate::update::apply(&info)?;
+                        // The detached helper waits for this PID to exit,
+                        // applies the update and relaunches the app.
+                        println!("update staged — the app will restart to finish applying it");
+                    }
+                }
+                Ok(None) => {
+                    println!(
+                        "you are up to date (hush-pmanager {})",
+                        crate::update::current_version()
+                    );
+                }
+                Err(e) => {
+                    eprintln!("warning: update check failed: {e}");
+                }
+            }
+            return Ok(());
+        }
         _ => {}
     }
 
@@ -400,21 +429,27 @@ pub fn run(cmd: Command, vault_path: PathBuf) -> CliResult<()> {
         }
         Command::Delete { id_or_title } => {
             let mut v = open_vault(&vault_path)?;
-            let item = v.find(&id_or_title)?.ok_or("item not found")?;
+            let item = v
+                .find_including_deleted(&id_or_title)?
+                .ok_or("item not found")?;
             v.delete_item(&item.id)?;
             println!("{} — {}", hush_i18n::t(lang, "deleted"), item.title);
             Ok(())
         }
         Command::Restore { id_or_title } => {
             let mut v = open_vault(&vault_path)?;
-            let item = v.find(&id_or_title)?.ok_or("item not found")?;
+            let item = v
+                .find_including_deleted(&id_or_title)?
+                .ok_or("item not found")?;
             v.restore_item(&item.id)?;
             println!("restored {}", item.title);
             Ok(())
         }
         Command::Purge { id_or_title } => {
             let mut v = open_vault(&vault_path)?;
-            let item = v.find(&id_or_title)?.ok_or("item not found")?;
+            let item = v
+                .find_including_deleted(&id_or_title)?
+                .ok_or("item not found")?;
             v.purge_item(&item.id)?;
             println!("purged permanently {}", item.title);
             Ok(())
@@ -645,15 +680,11 @@ pub fn run(cmd: Command, vault_path: PathBuf) -> CliResult<()> {
                 .ok()
                 .filter(|s| !s.is_empty())
                 .ok_or("set env HUSH_NEW_PASSWORD or run interactively")?;
-            if std::env::var("HUSH_NEW_PASSWORD").is_err() {
-                unreachable!()
-            }
             v.change_password(&new_pw)?;
             println!("master password changed");
             Ok(())
         }
         Command::Doctor => {
-            isize::try_from(0).unwrap_or(0);
             println!("hush-pmanager {}", env!("CARGO_PKG_VERSION"));
             println!(
                 "vault: {} (exists={})",
@@ -678,7 +709,7 @@ pub fn run(cmd: Command, vault_path: PathBuf) -> CliResult<()> {
             }
             Ok(())
         }
-        Command::Generate { .. } | Command::Lang => unreachable!(),
+        Command::Generate { .. } | Command::Lang | Command::Update { .. } => unreachable!(),
     }
 }
 
@@ -753,7 +784,7 @@ fn provider_action(action: ProviderAction, vault_path: &Path) -> CliResult<()> {
             username,
             options,
         } => {
-            let kind = ProviderKind::parse(&kind).ok_or_else(|| format!("unknown provider kind '{kind}' (jsonbin|supabase|webdav|git|dropbox|gdrive|local)"))?;
+            let kind = ProviderKind::parse(&kind).ok_or_else(|| format!("unknown provider kind '{kind}' (jsonbin|supabase|webdav|git|dropbox|gdrive|local|rest)"))?;
             let mut cfg = ProviderConfig::new(kind, name.clone());
             cfg.endpoint = endpoint;
             cfg.vault_id = vault_id;
@@ -766,6 +797,10 @@ fn provider_action(action: ProviderAction, vault_path: &Path) -> CliResult<()> {
                         .insert(k.trim().to_string(), v.trim().to_string());
                 }
             }
+            // Re-adding a provider with an existing name replaces it instead
+            // of registering a duplicate (settings are shared per directory,
+            // so copied vaults would otherwise accumulate duplicates).
+            settings.providers.retain(|c| c.name != cfg.name);
             settings.providers.push(cfg);
             save_settings(vault_path, &settings)?;
             println!(

@@ -31,7 +31,7 @@ hush-pmanager/
 │   ├── hush-i18n/     AR/EN translations, system-language detection, RTL
 │   ├── hush-util/     generator, strength, TOTP, clipboard, import/export
 │   ├── hush-vault/    encrypted SQLite vault service + LWW merge engine
-│   └── hush-sync/     JSONBin · Supabase · WebDAV · Git · Dropbox · Drive · Local
+│   └── hush-sync/     JSONBin · Supabase · WebDAV · Git · Dropbox · Drive · Local · REST API
 ├── apps/hush-pmanager/  CLI always + GTK4/libadwaita GUI (--features gui)
 ├── supabase/schema.sql
 ├── packaging/           .desktop, icon, AppStream metainfo
@@ -75,7 +75,7 @@ Windows: الـ CLI يعمل مباشرة. للواجهة الرسومية ثب�
 .\scripts\build-windows.ps1 -Gui
 ```
 
-The GUI: unlock/create screen (password + optional PIN), Adwaita sidebar (All/Favorites/Trash/folders), live search, item list, full editor (kind/title/username/password+generate+copy/URL/TOTP/folder/tags/favorite/notes/attachments), Sync button, auto-lock watcher, and an EN/عربي toggle that flips RTL instantly.
+The GUI: unlock/create screen (password + optional PIN, Enter to submit, show/hide peek icons, live strength meter), Adwaita sidebar (All/Favorites/Trash/folders — every action button has a symbolic icon), live search, item list, full editor (kind/title/username/password+generate+copy/URL/TOTP/folder/tags/favorite/notes/attachments; trashed items offer Restore / Delete Permanently), Sync button (runs in the background — the UI never freezes), auto-update banner + manual check button, auto-lock watcher, and an EN/عربي toggle that flips RTL instantly.
 
 ## 🔄 Sync setup / إعداد المزامنة
 
@@ -104,12 +104,24 @@ hush-pmanager provider add --kind gdrive  --name drive   --secret-env GDRIVE_TOK
 # Local folder (offline file sync / backup):
 hush-pmanager provider add --kind local --name folder --option path=/path/to/folder
 
+# Generic REST API — any tiny HTTP server you control (Cloudflare Worker, VPS script, home server…):
+#   GET  {endpoint} -> 200 encrypted snapshot JSON, or 404 = empty vault
+#   PUT  {endpoint} <- encrypted snapshot JSON body
+# {vault_id} in the endpoint is replaced per vault; auth header/prefix are configurable:
+export HUSH_REST_TOKEN=...
+hush-pmanager provider add --kind rest --name myserver --endpoint "https://sync.example.com/vaults/{vault_id}" --secret-env HUSH_REST_TOKEN
+# optional: --option auth_header=X-Api-Key --option auth_prefix= (defaults: Authorization + "Bearer ")
+
 hush-pmanager provider list
 hush-pmanager provider test
 hush-pmanager sync        # pull → merge → push, works provider by provider
 ```
 
 ⚠️ Important: all devices must use **the same vault** (same master password and vault file lineage) — sync providers carry ciphertexts made by your vault key; they cannot (and must not) decrypt for you. Copy the vault DB itself to a new device first, or export/import.
+
+## ⬆️ Auto-update / التحديث التلقائي
+
+The GUI quietly checks GitHub Releases at startup. If a newer version exists, an in-app banner offers **Update now** — the matching installer (installed layout) or portable zip (portable layout) is downloaded and applied, then the app restarts itself. Use the header update button anytime for a manual check, or disable the startup check with `"update_check": false` in `hush-pmanager-settings.json`. From the CLI: `hush-pmanager update` (check) / `hush-pmanager update --apply` (download + apply + restart, Windows).
 
 ## 🔐 Security notes
 
@@ -134,6 +146,7 @@ CI builds the core on Windows + Linux and the GUI on Linux for every push.
 **https://github.com/mouadkennedy2001/hush-pmanager** (public, MIT, pinned on the author's profile)
 
 - Latest release (Windows `HushPasswordManager-Setup.exe` installer + portable `hush-pmanager-portable.zip` + source archives): https://github.com/mouadkennedy2001/hush-pmanager/releases/latest
+- v0.3.0 fixes the missing GUI icons (every button now has a proper Adwaita icon — lock, star, new, save, delete, copy, generate, sync, update…) and adds: a generic configurable **REST API sync provider**, **in-app auto-update**, trash Restore/Purge actions in the GUI, non-blocking sync (UI stays responsive), and a deep audit pass (CLI restore/purge by title, provider de-duplication, UTF-8 console output, Enter-to-unlock, live password strength).
 - v0.2.0 is the full-GUI release: the Windows build is now a GTK4 + libadwaita desktop app (Adwaita symbolic icons, full Arabic/English RTL). It is a GUI-subsystem executable — double-clicking opens the window directly, with no console window behind it. CLI subcommands (`init`, `add`, `list`, `sync`, …) still work when launched from a terminal.
 - Windows portable (`hush-pmanager-portable.zip`): unzip anywhere, then double-click `bin\hush-pmanager.exe`. Keep the bundled `bin\*.dll`, `lib\` and `share\` folders next to it (GTK runtime + Adwaita icons load from there) — the exe alone is not portable. No install needed; works on Windows 10/11 (64-bit).
 - Windows installer (`HushPasswordManager-Setup.exe`): per-user install to `%LOCALAPPDATA%\Programs\HushPasswordManager` — no admin rights, Start-menu/desktop shortcuts, clean uninstall from Settings, and your vault in `%USERPROFILE%\.hush-pmanager` is preserved on uninstall. Rebuild it anytime with Inno Setup 6: `powershell -File scripts\build-gui-windows.ps1` then `powershell -File scripts\build-installer.ps1` (icon generated from `packaging\hush-pmanager.svg` via `scripts\make-icon.py`).

@@ -1,4 +1,4 @@
-﻿//! hush-pmanager binary.
+//! hush-pmanager binary.
 //!
 //! * Built WITHOUT `--features gui`: full CLI (works on Windows + Linux today).
 //! * Built WITH `--features gui` (Linux libadwaita, or Windows via MSYS2):
@@ -9,6 +9,7 @@ mod cli;
 mod handlers;
 #[cfg(not(feature = "gui"))]
 mod menu;
+mod update;
 
 #[cfg(feature = "gui")]
 mod gui;
@@ -40,7 +41,25 @@ fn no_command_vault(argv: &[String]) -> Option<Option<PathBuf>> {
     Some(vault)
 }
 
+// GUI-subsystem builds own no console: when launched from a terminal
+// (CLI subcommands), attach to the parent console so stdio and hidden
+// password prompts work. When double-clicked there is no parent console
+// and this simply fails silently. Also switch the console output code
+// page to UTF-8 so Arabic/star characters print correctly in legacy
+// consoles (Rust stdio writes UTF-8 bytes).
+#[cfg(all(windows, feature = "gui"))]
+extern "system" {
+    fn AttachConsole(process_id: u32) -> i32;
+    fn SetConsoleOutputCP(code_page_id: u32) -> i32;
+}
+
 fn main() {
+    #[cfg(all(windows, feature = "gui"))]
+    unsafe {
+        AttachConsole(u32::MAX);
+        SetConsoleOutputCP(65001);
+    }
+
     #[cfg(feature = "gui")]
     {
         let argv: Vec<String> = std::env::args().collect();

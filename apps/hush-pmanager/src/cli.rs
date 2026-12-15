@@ -177,7 +177,7 @@ pub enum Command {
         #[arg(long)]
         provider: Option<String>,
     },
-    /// Manage sync providers (JSONBin, Supabase, WebDAV, Git, Dropbox, Drive, local)
+    /// Manage sync providers (JSONBin, Supabase, WebDAV, Git, Dropbox, Drive, local, REST API)
     Provider {
         #[command(subcommand)]
         action: ProviderAction,
@@ -188,6 +188,13 @@ pub enum Command {
     Doctor,
     /// Print the resolved UI language (system / ar / en)
     Lang,
+    /// Check GitHub for a newer release; --apply downloads and applies it
+    /// (Windows: silent reinstall for installed layout, zip extract over the
+    /// app root for the portable layout), then restarts the app.
+    Update {
+        #[arg(long)]
+        apply: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -204,7 +211,7 @@ pub enum ShareAction {
 
 #[derive(Subcommand, Debug)]
 pub enum ProviderAction {
-    /// Add a provider. Kinds: jsonbin|supabase|webdav|git|dropbox|gdrive|local
+    /// Add a provider. Kinds: jsonbin|supabase|webdav|git|dropbox|gdrive|local|rest (generic REST API: endpoint + secret token; options auth_header=, auth_prefix=)
     Add {
         #[arg(long)]
         kind: String,
@@ -222,7 +229,7 @@ pub enum ProviderAction {
         secret: String,
         #[arg(long, default_value = "")]
         username: String,
-        /// Extra option key=value (repeatable): bin_id=, table=, path=, file_id=, file_name=, remote=true
+        /// Extra option key=value (repeatable): bin_id=, table=, path=, file_id=, file_name=, remote=true, auth_header=, auth_prefix=
         #[arg(long = "option")]
         options: Vec<String>,
     },

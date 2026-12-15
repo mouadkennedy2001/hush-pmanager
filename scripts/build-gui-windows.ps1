@@ -62,9 +62,25 @@ function Copy-Tree($src, $dst) {
 Copy-Tree "$MsysRoot\lib\gdk-pixbuf-2.0\2.10.0\loaders" "$stage\lib\gdk-pixbuf-2.0\2.10.0\loaders"
 Copy-Tree "$MsysRoot\lib\gtk-4.0\4.0.0\immodules" "$stage\lib\gtk-4.0\4.0.0\immodules"
 Copy-Tree "$MsysRoot\lib\gio\modules" "$stage\lib\gio\modules"
-# Symbolic icons + GSettings schemas (Adwaita).
+# Symbolic icons + GSettings schemas (Adwaita) + hicolor fallback theme.
 Copy-Tree "$MsysRoot\share\icons\Adwaita" "$stage\share\icons\Adwaita"
+Copy-Tree "$MsysRoot\share\icons\hicolor" "$stage\share\icons\hicolor"
 Copy-Tree "$MsysRoot\share\glib-2.0\schemas" "$stage\share\glib-2.0\schemas"
+
+# Report (do not fail) icon names referenced in gui.rs that are absent from
+# the staged themes: fallback chains may legitimately include names from
+# other Adwaita versions; resolution happens at runtime via has_icon.
+$iconNames = Select-String -Path "apps\hush-pmanager\src\gui.rs" -Pattern '"([a-z0-9-]+-symbolic)"' -AllMatches | ForEach-Object { $_.Matches } | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
+$missingIcons = @()
+foreach ($n in $iconNames) {
+  $found = Get-ChildItem "$stage\share\icons" -Recurse -Filter "$n.*" -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $found) { $missingIcons += $n }
+}
+if ($missingIcons.Count) {
+  Write-Warning "icon names not in staged themes (runtime fallbacks cover these): $($missingIcons -join ', ')"
+} else {
+  Write-Host "all referenced icon names present in staged themes"
+}
 
 $compileSchemas = "$MsysRoot\bin\glib-compile-schemas.exe"
 $schemaDir = "$stage\share\glib-2.0\schemas"

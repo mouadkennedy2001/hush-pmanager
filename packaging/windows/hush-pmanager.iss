@@ -16,7 +16,7 @@
 ;   deleted by the uninstaller, so your credentials survive reinstalls.
 
 #define MyAppName "Hush Password Manager"
-#define MyAppVersion "0.2.0"
+#define MyAppVersion "0.3.0"
 #define MyAppPublisher "hush-pmanager contributors"
 #define MyAppExeName "hush-pmanager.exe"
 #define MyAppURL "https://github.com/mouadkennedy2001/hush-pmanager"

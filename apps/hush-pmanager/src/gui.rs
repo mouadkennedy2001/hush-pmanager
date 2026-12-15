@@ -28,6 +28,8 @@ struct Editor {
     title: gtk4::Entry,
     username: gtk4::Entry,
     password: gtk4::PasswordEntry,
+    gen_btn: gtk4::Button,
+    copy_btn: gtk4::Button,
     url: gtk4::Entry,
     totp: gtk4::Entry,
     folder: gtk4::Entry,
@@ -54,12 +56,13 @@ struct State {
     status: gtk4::Label,
     list_box: gtk4::ListBox,
     folders_box: gtk4::Box,
+    folders_header: gtk4::Label,
     side_labels: Vec<gtk4::Label>,
     editor: Rc<Editor>,
     // unlock page widgets (for lock/lang actions)
     pw_entry: gtk4::PasswordEntry,
     pw2_entry: gtk4::PasswordEntry,
-    pin_entry: gtk4::Entry,
+    pin_entry: gtk4::PasswordEntry,
     unlock_status: gtk4::Label,
     subtitle: gtk4::Label,
     unlock_btn: gtk4::Button,
@@ -69,8 +72,17 @@ struct State {
     sync_btn: gtk4::Button,
     save_btn: gtk4::Button,
     delete_btn: gtk4::Button,
+    restore_btn: gtk4::Button,
+    purge_btn: gtk4::Button,
     lang_btn: gtk4::Button,
     lock_btn: gtk4::Button,
+    // update banner + header check button
+    update_bar: gtk4::Box,
+    update_label: gtk4::Label,
+    update_apply_btn: gtk4::Button,
+    update_later_btn: gtk4::Button,
+    check_update_btn: gtk4::Button,
+    update_pending: std::sync::Arc<std::sync::Mutex<Option<crate::update::UpdateInfo>>>,
 }
 
 fn css() -> String {
@@ -89,20 +101,91 @@ fn lbl(text: &str) -> gtk4::Label {
     l
 }
 
+/// Pick the first icon name (most-preferred first) that exists in the
+/// current icon theme. Icon names differ between Adwaita versions (e.g.
+/// `object-locked-symbolic` in old themes vs `dialog-password-symbolic`
+/// in Adwaita 51+), so every icon is referenced through a fallback chain
+/// instead of a single hard-coded name. Set `HUSH_GUI_CHECK_ICONS=1` to
+/// log the resolved choice for every icon while debugging.
+fn resolve_icon(names: &[&'static str]) -> &'static str {
+    let theme = gtk4::IconTheme::default();
+    for name in names {
+        if theme.has_icon(name) {
+            if std::env::var_os("HUSH_GUI_CHECK_ICONS").is_some() {
+                eprintln!("[icon] {names:?} -> {name}");
+            }
+            return name;
+        }
+    }
+    if std::env::var_os("HUSH_GUI_CHECK_ICONS").is_some() {
+        eprintln!("[icon] WARNING none of {names:?} found in theme, using first");
+    }
+    names.first().copied().unwrap_or("missing-image-symbolic")
+}
+
 /// A symbolic (monochrome) Adwaita icon. The GUI uses system symbolic
 /// icons everywhere — no emoji and no decorative Unicode symbols.
-fn symbolic(name: &str, pixel_size: i32) -> gtk4::Image {
-    let img = gtk4::Image::from_icon_name(name);
+fn symbolic(names: &[&'static str], pixel_size: i32) -> gtk4::Image {
+    let img = gtk4::Image::from_icon_name(resolve_icon(names));
     img.set_pixel_size(pixel_size);
     img
 }
 
 /// Button with a symbolic icon plus a text label.
-fn icon_button(icon: &str, label: &str) -> gtk4::Button {
+///
+/// NOTE: `gtk_button_set_icon_name` replaces the button's child with a bare
+/// image and a later `gtk_button_set_label` replaces it again with a bare
+/// label — combining the two setters silently drops the icon (this was the
+/// "icons don't show on some buttons" bug). Build the child explicitly as
+/// a horizontal box instead; [`set_button_text`] updates its label in place
+/// so language toggles keep the icon.
+fn icon_button(names: &[&'static str], label: &str) -> gtk4::Button {
     let b = gtk4::Button::new();
-    b.set_icon_name(icon);
-    b.set_label(label);
+    let bx = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+    bx.set_halign(gtk4::Align::Center);
+    bx.append(&symbolic(names, 16));
+    bx.append(&lbl(label));
+    b.set_child(Some(&bx));
     b
+}
+
+/// Update a button's text without destroying an icon child built by
+/// [`icon_button`]. Plain label buttons (no box child) fall back to
+/// `set_label`.
+fn set_button_text(btn: &gtk4::Button, text: &str) {
+    if let Some(child) = btn.child() {
+        if let Ok(bx) = child.clone().downcast::<gtk4::Box>() {
+            let mut cur = bx.first_child();
+            while let Some(w) = cur {
+                if let Ok(l) = w.clone().downcast::<gtk4::Label>() {
+                    l.set_text(text);
+                    return;
+                }
+                cur = w.next_sibling();
+            }
+            return;
+        }
+    }
+    btn.set_label(text);
+}
+
+/// Borderless, icon-only button with a tooltip (editor mini-actions).
+fn icon_only_button(names: &[&'static str], tooltip: &str) -> gtk4::Button {
+    let b = gtk4::Button::new();
+    b.set_icon_name(resolve_icon(names));
+    b.set_tooltip_text(Some(tooltip));
+    b.add_css_class("flat");
+    b
+}
+
+fn kind_labels(lang: Lang) -> [&'static str; 5] {
+    [
+        t(lang, "login"),
+        t(lang, "note"),
+        t(lang, "card"),
+        t(lang, "identity"),
+        t(lang, "totp"),
+    ]
 }
 
 fn lock_label(lang: Lang) -> &'static str {
@@ -206,9 +289,20 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
         Lang::Ar => "EN",
         Lang::En => "عربي",
     });
-    let lock_btn = icon_button("object-locked-symbolic", lock_label(lang0));
+    let lock_btn = icon_button(
+        &["object-locked-symbolic", "dialog-password-symbolic"],
+        lock_label(lang0),
+    );
+    let check_update_btn = icon_only_button(
+        &[
+            "software-update-available-symbolic",
+            "view-refresh-symbolic",
+        ],
+        t(lang0, "check_updates"),
+    );
     header.pack_end(&lang_btn);
     header.pack_end(&lock_btn);
+    header.pack_end(&check_update_btn);
     // NOTE: AdwApplicationWindow rejects gtk_window_set_titlebar() with a
     // fatal error, so the header bar lives at the top of the content instead
     // (the OS/Wayland titlebar shows the window title separately).
@@ -220,11 +314,26 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     stack.set_transition_type(gtk4::StackTransitionType::SlideLeftRight);
     let status = lbl("");
     status.add_css_class("subtitle");
+    // Update banner (hidden until a newer release is found).
+    let update_bar = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+    update_bar.set_visible(false);
+    let update_label = lbl("");
+    update_label.set_hexpand(true);
+    let update_apply_btn = icon_button(
+        &["software-update-available-symbolic"],
+        t(lang0, "update_now"),
+    );
+    let update_later_btn = gtk4::Button::with_label(t(lang0, "update_later"));
+    update_bar.append(&update_label);
+    update_bar.append(&update_apply_btn);
+    update_bar.append(&update_later_btn);
+
     let vbox = gtk4::Box::new(gtk4::Orientation::Vertical, 4);
     vbox.set_margin_start(6);
     vbox.set_margin_end(6);
     vbox.set_margin_bottom(6);
     vbox.append(&header);
+    vbox.append(&update_bar);
     vbox.append(&stack);
     vbox.append(&status);
     window.set_content(Some(&vbox));
@@ -235,7 +344,10 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     unlock_box.set_valign(gtk4::Align::Center);
     let title_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
     title_row.set_halign(gtk4::Align::Center);
-    title_row.append(&symbolic("object-locked-symbolic", 40));
+    title_row.append(&symbolic(
+        &["object-locked-symbolic", "dialog-password-symbolic"],
+        40,
+    ));
     let title_lbl = gtk4::Label::new(Some("Hush"));
     title_lbl.add_css_class("title-big");
     title_row.append(&title_lbl);
@@ -248,15 +360,21 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
         },
     ));
     let pw_entry = gtk4::PasswordEntry::new();
+    pw_entry.set_show_peek_icon(true);
     pw_entry.set_placeholder_text(Some(t(lang0, "master_password")));
     pw_entry.set_size_request(340, -1);
     let pw2_entry = gtk4::PasswordEntry::new();
+    pw2_entry.set_show_peek_icon(true);
     pw2_entry.set_placeholder_text(Some(t(lang0, "confirm_password")));
     pw2_entry.set_visible(!vault_exists);
-    let pin_entry = gtk4::Entry::new();
+    let pin_entry = gtk4::PasswordEntry::new();
+    pin_entry.set_show_peek_icon(true);
     pin_entry.set_placeholder_text(Some(t(lang0, "pin")));
     pin_entry.set_visible(vault_exists);
-    let unlock_btn = gtk4::Button::with_label(t(lang0, "unlock"));
+    let unlock_btn = icon_button(
+        &["object-unlocked-symbolic", "dialog-password-symbolic"],
+        t(lang0, "unlock"),
+    );
     unlock_btn.add_css_class("suggested-action");
     let unlock_status = lbl("");
     unlock_box.append(&title_row);
@@ -281,9 +399,16 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     side_list.add_css_class("navigation-sidebar");
     let mut side_labels: Vec<gtk4::Label> = Vec::new();
     for (key, icon) in [
-        ("all_items", "view-list-symbolic"),
-        ("favorites", "star-filled-symbolic"),
-        ("trash", "user-trash-symbolic"),
+        ("all_items", &["view-list-symbolic"][..]),
+        (
+            "favorites",
+            &[
+                "starred-symbolic",
+                "star-filled-symbolic",
+                "non-starred-symbolic",
+            ][..],
+        ),
+        ("trash", &["user-trash-symbolic"][..]),
     ] {
         let row = gtk4::ListBoxRow::new();
         let h = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
@@ -316,9 +441,12 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     let search_entry = gtk4::SearchEntry::new();
     search_entry.set_placeholder_text(Some(t(lang0, "search")));
     search_entry.set_hexpand(true);
-    let new_btn = gtk4::Button::with_label(t(lang0, "new_item"));
-    let gen_btn = gtk4::Button::with_label(t(lang0, "generate"));
-    let sync_btn = gtk4::Button::with_label(t(lang0, "sync_now"));
+    let new_btn = icon_button(
+        &["list-add-symbolic", "document-new-symbolic"],
+        t(lang0, "new_item"),
+    );
+    let gen_btn = icon_button(&["dialog-password-symbolic"], t(lang0, "generate"));
+    let sync_btn = icon_button(&["view-refresh-symbolic"], t(lang0, "sync_now"));
     toolbar.append(&search_entry);
     toolbar.append(&new_btn);
     toolbar.append(&gen_btn);
@@ -336,20 +464,21 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     list_sw.set_size_request(330, -1);
     split.append(&list_sw);
 
-    let kind_model = gtk4::StringList::new(&["login", "note", "card", "identity", "totp"]);
+    let kind_model = gtk4::StringList::new(&kind_labels(lang0));
     let ed_kind = gtk4::DropDown::new(Some(kind_model), None::<gtk4::Expression>);
     let ed_title = gtk4::Entry::new();
     ed_title.set_placeholder_text(Some(t(lang0, "title")));
     let ed_username = gtk4::Entry::new();
     ed_username.set_placeholder_text(Some(t(lang0, "username")));
     let ed_password = gtk4::PasswordEntry::new();
+    ed_password.set_show_peek_icon(true);
     ed_password.set_placeholder_text(Some(t(lang0, "password")));
     let ed_strength = lbl("");
     let pw_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     let ed_password_clone = ed_password.clone();
     pw_row.append(&ed_password_clone);
-    let ed_gen_btn = gtk4::Button::with_label("🎲");
-    let ed_copy_btn = gtk4::Button::with_label("⧉");
+    let ed_gen_btn = icon_only_button(&["view-refresh-symbolic"], t(lang0, "generate_password"));
+    let ed_copy_btn = icon_only_button(&["edit-copy-symbolic"], t(lang0, "copy_password"));
     pw_row.append(&ed_gen_btn);
     pw_row.append(&ed_copy_btn);
     let ed_url = gtk4::Entry::new();
@@ -367,13 +496,28 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     notes_sw.set_policy(gtk4::PolicyType::Never, gtk4::PolicyType::Automatic);
     notes_sw.set_size_request(-1, 130);
     let ed_attachments = lbl("");
-    let save_btn = gtk4::Button::with_label(t(lang0, "save"));
+    let save_btn = icon_button(&["document-save-symbolic"], t(lang0, "save"));
     save_btn.add_css_class("suggested-action");
-    let delete_btn = gtk4::Button::with_label(t(lang0, "delete"));
+    let delete_btn = icon_button(
+        &["edit-delete-symbolic", "user-trash-symbolic"],
+        t(lang0, "delete"),
+    );
     delete_btn.add_css_class("destructive-action");
+    // Trash actions: shown instead of Save/Delete when the selected item is
+    // deleted (Restore un-trashes it, Purge removes it permanently).
+    let restore_btn = icon_button(
+        &["document-revert-symbolic", "edit-undo-symbolic"],
+        t(lang0, "restore"),
+    );
+    restore_btn.set_visible(false);
+    let purge_btn = icon_button(&["edit-delete-symbolic"], t(lang0, "purge"));
+    purge_btn.add_css_class("destructive-action");
+    purge_btn.set_visible(false);
     let btn_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
     btn_row.append(&save_btn);
     btn_row.append(&delete_btn);
+    btn_row.append(&restore_btn);
+    btn_row.append(&purge_btn);
     let editor_box = gtk4::Box::new(gtk4::Orientation::Vertical, 8);
     editor_box.set_hexpand(true);
     editor_box.append(&ed_kind);
@@ -413,12 +557,15 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
         status: status.clone(),
         list_box: list_box.clone(),
         folders_box: folders_box.clone(),
+        folders_header: folders_header.clone(),
         side_labels,
         editor: Rc::new(Editor {
             kind: ed_kind,
             title: ed_title,
             username: ed_username,
             password: ed_password,
+            gen_btn: ed_gen_btn,
+            copy_btn: ed_copy_btn,
             url: ed_url,
             totp: ed_totp,
             folder: ed_folder,
@@ -440,8 +587,16 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
         sync_btn: sync_btn.clone(),
         save_btn: save_btn.clone(),
         delete_btn: delete_btn.clone(),
+        restore_btn: restore_btn.clone(),
+        purge_btn: purge_btn.clone(),
         lang_btn: lang_btn.clone(),
         lock_btn: lock_btn.clone(),
+        update_bar: update_bar.clone(),
+        update_label: update_label.clone(),
+        update_apply_btn: update_apply_btn.clone(),
+        update_later_btn: update_later_btn.clone(),
+        check_update_btn: check_update_btn.clone(),
+        update_pending: std::sync::Arc::new(std::sync::Mutex::new(None)),
     };
     // ---------- Callbacks ----------
     {
@@ -510,11 +665,14 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     }
     {
         let st = state.clone();
-        ed_gen_btn.connect_clicked(move |_| generate_into_editor(&st));
+        state
+            .editor
+            .gen_btn
+            .connect_clicked(move |_| generate_into_editor(&st));
     }
     {
         let st = state.clone();
-        ed_copy_btn.connect_clicked(move |_| {
+        state.editor.copy_btn.connect_clicked(move |_| {
             let pw = st.editor.password.text();
             if pw.is_empty() {
                 return;
@@ -549,7 +707,72 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     }
     {
         let st = state.clone();
+        state.restore_btn.connect_clicked(move |_| {
+            let id = st.current_id.borrow().clone();
+            if let Some(id) = id {
+                let lang = *st.lang.borrow();
+                if let Some(svc) = st.service.borrow_mut().as_mut() {
+                    let _ = svc.restore_item(&id);
+                }
+                clear_editor(&st);
+                refresh_list(&st);
+                st.status.set_text(t(lang, "restore"));
+            }
+        });
+    }
+    {
+        let st = state.clone();
+        state.purge_btn.connect_clicked(move |_| {
+            let id = st.current_id.borrow().clone();
+            if let Some(id) = id {
+                let lang = *st.lang.borrow();
+                if let Some(svc) = st.service.borrow_mut().as_mut() {
+                    let _ = svc.purge_item(&id);
+                }
+                clear_editor(&st);
+                refresh_list(&st);
+                st.status.set_text(t(lang, "purge"));
+            }
+        });
+    }
+    // Enter in any unlock-field submits the unlock attempt.
+    for entry in [
+        state.pw_entry.clone(),
+        state.pw2_entry.clone(),
+        state.pin_entry.clone(),
+    ] {
+        let st = state.clone();
+        entry.connect_activate(move |_| do_unlock(&st));
+    }
+    {
+        let st = state.clone();
         state.sync_btn.connect_clicked(move |_| do_sync(&st));
+    }
+    {
+        let st = state.clone();
+        state
+            .check_update_btn
+            .connect_clicked(move |_| start_update_check(&st, true));
+    }
+    {
+        let st = state.clone();
+        state
+            .update_apply_btn
+            .connect_clicked(move |_| apply_pending_update(&st));
+    }
+    {
+        let st = state.clone();
+        state
+            .update_later_btn
+            .connect_clicked(move |_| st.update_bar.set_visible(false));
+    }
+    {
+        // Live password-strength feedback while typing.
+        let st = state.clone();
+        state
+            .editor
+            .password
+            .connect_changed(move |_| update_strength(&st));
     }
     // Auto-lock watcher (locks the key in memory; UI returns to unlock page).
     {
@@ -572,6 +795,11 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
             gtk4::glib::ControlFlow::Continue
         });
     }
+    // Quiet background update check (unless disabled in settings JSON).
+    if state.settings.borrow().update_check {
+        start_update_check(&state, false);
+    }
+    state.pw_entry.grab_focus();
     window
 }
 // ================= Helpers =================
@@ -657,14 +885,14 @@ fn do_toggle_lang(st: &State) {
         Lang::Ar => "EN",
         Lang::En => "عربي",
     });
-    st.lock_btn.set_label(lock_label(other));
+    set_button_text(&st.lock_btn, lock_label(other));
     let exists = st.vault_path.exists()
         && std::fs::metadata(&st.vault_path)
             .map(|m| m.len() > 0)
             .unwrap_or(false);
     st.subtitle
         .set_text(t(other, if exists { "unlock" } else { "create_vault" }));
-    st.unlock_btn.set_label(t(other, "unlock"));
+    set_button_text(&st.unlock_btn, t(other, "unlock"));
     st.pw_entry
         .set_placeholder_text(Some(t(other, "master_password")));
     st.pw2_entry
@@ -672,11 +900,13 @@ fn do_toggle_lang(st: &State) {
     st.pin_entry.set_placeholder_text(Some(t(other, "pin")));
     st.search_entry
         .set_placeholder_text(Some(t(other, "search")));
-    st.new_btn.set_label(t(other, "new_item"));
-    st.gen_btn.set_label(t(other, "generate"));
-    st.sync_btn.set_label(t(other, "sync_now"));
-    st.save_btn.set_label(t(other, "save"));
-    st.delete_btn.set_label(t(other, "delete"));
+    set_button_text(&st.new_btn, t(other, "new_item"));
+    set_button_text(&st.gen_btn, t(other, "generate"));
+    set_button_text(&st.sync_btn, t(other, "sync_now"));
+    set_button_text(&st.save_btn, t(other, "save"));
+    set_button_text(&st.delete_btn, t(other, "delete"));
+    set_button_text(&st.restore_btn, t(other, "restore"));
+    set_button_text(&st.purge_btn, t(other, "purge"));
     st.editor
         .title
         .set_placeholder_text(Some(t(other, "title")));
@@ -699,6 +929,31 @@ fn do_toggle_lang(st: &State) {
         if let Some(l) = st.side_labels.get(i) {
             l.set_text(t(other, key));
         }
+    }
+    st.folders_header.set_text(t(other, "folder"));
+    st.editor
+        .gen_btn
+        .set_tooltip_text(Some(t(other, "generate_password")));
+    st.editor
+        .copy_btn
+        .set_tooltip_text(Some(t(other, "copy_password")));
+    st.check_update_btn
+        .set_tooltip_text(Some(t(other, "check_updates")));
+    set_button_text(&st.update_apply_btn, t(other, "update_now"));
+    st.update_later_btn.set_label(t(other, "update_later"));
+    {
+        // Rebuild the kind dropdown in the new language, keep selection.
+        let sel = st.editor.kind.selected();
+        let model = gtk4::StringList::new(&kind_labels(other));
+        st.editor.kind.set_model(Some(&model));
+        st.editor.kind.set_selected(sel);
+    }
+    if let Some(info) = st.update_pending.lock().unwrap().clone() {
+        st.update_label.set_text(&format!(
+            "{}: v{}",
+            t(other, "update_available"),
+            info.version
+        ));
     }
     refresh_list(st);
 }
@@ -743,13 +998,23 @@ fn fill_editor(st: &State, item: &VaultItem) {
     let att = if item.attachments.is_empty() {
         String::new()
     } else {
-        item.attachments
-            .iter()
-            .map(|a| format!("📎 {}", a.filename))
-            .collect::<Vec<_>>()
-            .join("  ")
+        let lang = *st.lang.borrow();
+        format!(
+            "{}: {}",
+            t(lang, "attachments"),
+            item.attachments
+                .iter()
+                .map(|a| a.filename.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
     };
     ed.attachments.set_text(&att);
+    // Trashed item: offer Restore / Purge instead of Save / Delete.
+    st.save_btn.set_visible(!item.deleted);
+    st.delete_btn.set_visible(!item.deleted);
+    st.restore_btn.set_visible(item.deleted);
+    st.purge_btn.set_visible(item.deleted);
     update_strength(st);
 }
 
@@ -768,6 +1033,10 @@ fn clear_editor(st: &State) {
     ed.notes.buffer().set_text("");
     ed.attachments.set_text("");
     ed.strength.set_text("");
+    st.save_btn.set_visible(true);
+    st.delete_btn.set_visible(true);
+    st.restore_btn.set_visible(false);
+    st.purge_btn.set_visible(false);
 }
 
 fn update_strength(st: &State) {
@@ -832,7 +1101,14 @@ fn refresh_list(st: &State) {
         let b = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
         let title_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
         if item.favorite {
-            title_row.append(&symbolic("star-filled-symbolic", 14));
+            title_row.append(&symbolic(
+                &[
+                    "starred-symbolic",
+                    "star-filled-symbolic",
+                    "non-starred-symbolic",
+                ],
+                14,
+            ));
         }
         title_row.append(&lbl(&item.title));
         let sub_text = [item.username.clone(), item.url.clone()]
@@ -865,7 +1141,7 @@ fn refresh_folders(st: &State) {
     for f in folders {
         let stc = st.clone();
         let fname = f.clone();
-        let btn = icon_button("folder-symbolic", &f);
+        let btn = icon_button(&["folder-symbolic"], &f);
         btn.add_css_class("flat");
         btn.connect_clicked(move |_| {
             *stc.filter.borrow_mut() = Filter::Folder(fname.clone());
@@ -946,31 +1222,149 @@ fn do_sync(st: &State) {
         return;
     }
     let providers = hush_sync::providers_from_configs(&settings.providers);
-    let results: Vec<(String, Result<hush_vault::MergeStats, hush_sync::SyncError>)> = {
-        let mut guard = st.service.borrow_mut();
-        match guard.as_mut() {
-            Some(svc) => hush_sync::sync_all(svc, &providers, &mut settings.last_sync),
-            None => Vec::new(),
-        }
+    // Move the service into a worker thread so network waits (up to the
+    // HTTP timeout per provider) never freeze the UI. A second click while
+    // syncing finds `None` here and returns immediately.
+    let Some(mut svc) = st.service.borrow_mut().take() else {
+        return;
     };
-    let _ = crate::handlers::save_settings(&st.vault_path, &settings);
-    *st.settings.borrow_mut() = settings;
-    let mut lines: Vec<String> = Vec::new();
-    for (name, r) in &results {
-        match r {
-            Ok(m) => lines.push(format!(
-                "OK {name}: +{} ~{}",
-                m.pulled_new, m.applied_updates
-            )),
-            Err(e) => lines.push(format!("Error {name}: {e}")),
+    set_status(st, &format!("{}…", t(lang, "sync_now")));
+    type SyncOutcome = (
+        VaultService,
+        Vec<(String, Result<hush_vault::MergeStats, hush_sync::SyncError>)>,
+        Settings,
+    );
+    let shared: std::sync::Arc<std::sync::Mutex<Option<SyncOutcome>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(None));
+    let shared2 = shared.clone();
+    std::thread::spawn(move || {
+        let results = hush_sync::sync_all(&mut svc, &providers, &mut settings.last_sync);
+        *shared2.lock().unwrap() = Some((svc, results, settings));
+    });
+    let st2 = st.clone();
+    gtk4::glib::timeout_add_local(std::time::Duration::from_millis(120), move || {
+        let done = shared.lock().unwrap().take();
+        match done {
+            None => gtk4::glib::ControlFlow::Continue,
+            Some((svc, results, settings)) => {
+                let _ = crate::handlers::save_settings(&st2.vault_path, &settings);
+                *st2.settings.borrow_mut() = settings;
+                *st2.service.borrow_mut() = Some(svc);
+                let lang = *st2.lang.borrow();
+                if results.is_empty() {
+                    set_status(&st2, t(lang, "add_provider_hint"));
+                } else {
+                    let all_ok = results.iter().all(|(_, r)| r.is_ok());
+                    let mut lines =
+                        vec![t(lang, if all_ok { "synced" } else { "sync_failed" }).to_string()];
+                    for (name, r) in &results {
+                        match r {
+                            Ok(m) => lines.push(format!(
+                                "OK {name}: +{} ~{}",
+                                m.pulled_new, m.applied_updates
+                            )),
+                            Err(e) => lines.push(format!("Error {name}: {e}")),
+                        }
+                    }
+                    set_status(&st2, &lines.join("  "));
+                }
+                refresh_list(&st2);
+                gtk4::glib::ControlFlow::Break
+            }
         }
+    });
+}
+
+/// Background GitHub release check. `manual` controls whether an
+/// up-to-date/failed outcome is shown in the status line (startup checks
+/// stay silent unless a newer release exists). GTK widgets are not `Send`,
+/// so the worker reports through an mpsc channel polled on the main loop.
+fn start_update_check(st: &State, manual: bool) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::update::check_latest());
+    });
+    let pending = st.update_pending.clone();
+    let bar = st.update_bar.clone();
+    let label = st.update_label.clone();
+    let status = st.status.clone();
+    let lang = *st.lang.borrow();
+    if manual {
+        status.set_text(t(lang, "update_checking"));
     }
-    let all_ok = results.iter().all(|(_, r)| r.is_ok());
-    set_status(st, &lines.join("  "));
-    if all_ok {
-        let _ = t(lang, "synced");
-    } else {
-        let _ = t(lang, "sync_failed");
-    }
-    refresh_list(st);
+    let started = std::time::Instant::now();
+    gtk4::glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+        match rx.try_recv() {
+            Ok(Ok(Some(info))) => {
+                label.set_text(&format!(
+                    "{}: v{}",
+                    t(lang, "update_available"),
+                    info.version
+                ));
+                *pending.lock().unwrap() = Some(info);
+                bar.set_visible(true);
+                gtk4::glib::ControlFlow::Break
+            }
+            Ok(Ok(None)) => {
+                if manual {
+                    status.set_text(t(lang, "update_up_to_date"));
+                }
+                gtk4::glib::ControlFlow::Break
+            }
+            Ok(Err(e)) => {
+                if manual {
+                    status.set_text(&format!("{}: {e}", t(lang, "update_failed")));
+                }
+                gtk4::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                if started.elapsed() > std::time::Duration::from_secs(60) {
+                    if manual {
+                        status.set_text(t(lang, "update_failed"));
+                    }
+                    gtk4::glib::ControlFlow::Break
+                } else {
+                    gtk4::glib::ControlFlow::Continue
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk4::glib::ControlFlow::Break,
+        }
+    });
+}
+
+/// "Update now" from the banner: download + stage in a worker thread, then
+/// quit — the detached helper applies the update and relaunches us.
+fn apply_pending_update(st: &State) {
+    let Some(info) = st.update_pending.lock().unwrap().clone() else {
+        return;
+    };
+    let lang = *st.lang.borrow();
+    st.update_bar.set_visible(false);
+    set_status(st, t(lang, "update_downloading"));
+    let window = st.window.clone();
+    let status = st.status.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::update::apply(&info));
+    });
+    gtk4::glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+        match rx.try_recv() {
+            Ok(Ok(())) => {
+                // Helper (already spawned) waits for our PID, applies the
+                // update and relaunches the app — just quit now.
+                if let Some(app) = window.application() {
+                    app.quit();
+                } else {
+                    std::process::exit(0);
+                }
+                gtk4::glib::ControlFlow::Break
+            }
+            Ok(Err(e)) => {
+                status.set_text(&format!("{}: {e}", t(lang, "update_failed")));
+                gtk4::glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => gtk4::glib::ControlFlow::Continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => gtk4::glib::ControlFlow::Break,
+        }
+    });
 }

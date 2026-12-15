@@ -221,6 +221,9 @@ pub enum ProviderKind {
     Dropbox,
     GoogleDrive,
     LocalFolder,
+    /// Generic REST API endpoint (user's own server/worker): GET/PUT of the
+    /// encrypted vault snapshot JSON. See hush-sync docs for the contract.
+    RestApi,
 }
 impl ProviderKind {
     pub fn as_str(&self) -> &'static str {
@@ -232,6 +235,7 @@ impl ProviderKind {
             ProviderKind::Dropbox => "dropbox",
             ProviderKind::GoogleDrive => "gdrive",
             ProviderKind::LocalFolder => "local",
+            ProviderKind::RestApi => "rest",
         }
     }
     pub fn parse(s: &str) -> Option<Self> {
@@ -249,10 +253,11 @@ impl ProviderKind {
             "dropbox" => Some(ProviderKind::Dropbox),
             "gdrive" | "googledrive" | "drive" => Some(ProviderKind::GoogleDrive),
             "local" | "localfolder" | "folder" => Some(ProviderKind::LocalFolder),
+            "rest" | "restapi" | "api" | "genericrest" | "httpsync" => Some(ProviderKind::RestApi),
             _ => None,
         }
     }
-    pub fn all() -> [ProviderKind; 7] {
+    pub fn all() -> [ProviderKind; 8] {
         [
             ProviderKind::JsonBin,
             ProviderKind::Supabase,
@@ -261,6 +266,7 @@ impl ProviderKind {
             ProviderKind::Dropbox,
             ProviderKind::GoogleDrive,
             ProviderKind::LocalFolder,
+            ProviderKind::RestApi,
         ]
     }
 }
@@ -328,6 +334,10 @@ pub struct Settings {
     pub providers: Vec<ProviderConfig>,
     #[serde(default)]
     pub last_sync: HashMap<String, i64>,
+    /// Quietly check GitHub for a newer release at GUI startup (default on).
+    /// Set to false in this JSON to disable all update checks.
+    #[serde(default = "default_true")]
+    pub update_check: bool,
 }
 fn default_lang() -> String {
     "system".into()
@@ -341,6 +351,9 @@ fn default_auto_lock() -> u64 {
 fn default_clip_clear() -> u64 {
     45
 }
+fn default_true() -> bool {
+    true
+}
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -350,6 +363,7 @@ impl Default for Settings {
             clipboard_clear_seconds: default_clip_clear(),
             providers: Vec::new(),
             last_sync: HashMap::new(),
+            update_check: true,
         }
     }
 }
