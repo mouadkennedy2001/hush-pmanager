@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-core:
+    name: Core tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+      fail-fast: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Format check
+        run: cargo fmt --all --check
+      - name: Build (CLI)
+        run: cargo build
+      - name: Test (all platform-independent crates)
+        run: cargo test
+      - name: Clippy (deny warnings in core crates)
+        run: cargo clippy -p hush-crypto -p hush-model -p hush-i18n -p hush-util -p hush-vault -p hush-sync -- -D warnings
+
+  build-gui-linux:
+    name: GTK4/libadwaita GUI build (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install GTK4 + libadwaita
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libadwaita-1-dev libsqlite3-dev pkg-config
+      - name: Build GUI
+        run: cargo build --features gui --release
+      - name: CLI smoke (inside GUI build is still the same binary)
+        run: ./target/release/hush-pmanager --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hush-pmanager-linux-gui
+          path: target/release/hush-pmanager
+
+  build-cli-windows:
+    name: CLI release (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build CLI release
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hush-pmanager-windows-cli
+          path: target/release/hush-pmanager.exe

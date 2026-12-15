@@ -1,0 +1,16 @@
+[package]
+name = "hush-vault"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "hush-pmanager vault service: encrypted SQLite storage, CRUD, merge/sync engine"
+
+[dependencies]
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+thiserror.workspace = true
+hush-crypto = { path = "../hush-crypto" }
+hush-model = { path = "../hush-model" }

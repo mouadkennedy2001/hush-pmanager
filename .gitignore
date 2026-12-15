@@ -1,0 +1,14 @@
+/target/
+**/*.rs.bk
+*.db
+*.db-shm
+*.db-wal
+hush-pmanager-settings.json
+*-settings.json
+*.hushshare
+*.hush
+sync/
+.env
+.DS_Store
+.idea/
+.vscode/

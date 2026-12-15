@@ -1,0 +1,33 @@
+[package]
+name = "hush-pmanager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "hush-pmanager application: GNOME-style GTK4 GUI (feature `gui`, Linux/MSYS2) + full CLI on every platform"
+
+[[bin]]
+name = "hush-pmanager"
+path = "src/main.rs"
+
+[features]
+default = []
+gui = ["dep:gtk4", "dep:libadwaita"]
+
+[dependencies]
+hush-crypto = { path = "../../crates/hush-crypto" }
+hush-model = { path = "../../crates/hush-model" }
+hush-i18n = { path = "../../crates/hush-i18n" }
+hush-util = { path = "../../crates/hush-util" }
+hush-vault = { path = "../../crates/hush-vault" }
+hush-sync = { path = "../../crates/hush-sync" }
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+dirs.workspace = true
+chrono.workspace = true
+clap = { version = "4", features = ["derive"] }
+rpassword = "7"
+
+gtk4 = { version = "0.9", optional = true }
+libadwaita = { version = "0.7", features = ["v1_4"], optional = true }

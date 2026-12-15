@@ -1,0 +1,10 @@
+[package]
+name = "hush-i18n"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "hush-pmanager i18n: Arabic (RTL) + English, system-language detection"
+
+[dependencies]
+sys-locale = "0.3"

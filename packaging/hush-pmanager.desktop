@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Hush Password Manager
+Name[ar]=حشّاش — مدير كلمات المرور
+GenericName=Password Manager
+GenericName[ar]=مدير كلمات المرور
+Comment=Offline-first encrypted password manager with multi-provider sync
+Comment[ar]=مدير كلمات مرور مشفّر يعمل أوفلاين مع مزامنة متعددة الخدمات
+Exec=hush-pmanager
+Icon=hush-pmanager
+Terminal=false
+Categories=Utility;Security;
+Keywords=password;vault;security;totp;
+StartupWMClass=io.github.hush_pmanager.Hush
+MimeType=x-scheme-handler/otpauth;

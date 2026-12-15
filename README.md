@@ -1,0 +1,145 @@
+# 🔐 Hush — hush-pmanager
+
+**مدير كلمات مرور مفتوح المصدر بـ Rust — يعمل أوفلاين بالكامل، ومزامنة مشفّرة اختيارية مع JSONBin.io و Supabase و WebDAV/Nextcloud و Git و Dropbox و Google Drive. واجهة GNOME (GTK4/libadwaita) + CLI كامل، عربي RTL وإنجليزي.**
+
+An offline-first, encrypted, open-source password manager in Rust. Optional end-to-end encrypted sync (providers only ever see ciphertext), GNOME-style GTK4/libadwaita GUI plus a full CLI on Linux + Windows, full Arabic (RTL) / English UI.
+
+[![CI](https://github.com/hush-pmanager/hush-pmanager/actions/workflows/ci.yml/badge.svg)](https://github.com/hush-pmanager/hush-pmanager/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+---
+
+## ✨ Features / الميزات
+
+- **الأمان أولاً / Security-first:** Argon2id (master password → KEK) يلتفّ حول مفتاح خزنة عشوائي، وكل عنصر مشفّر بـ XChaCha20-Poly1305. انظر [SECURITY.md](SECURITY.md).
+- **أوفلاين دائماً / Offline-first:** خزنة SQLite محلية (`~/.hush-pmanager/vault.db`) — كل شيء يعمل بدون إنترنت؛ المزامنة إضافة لا شرط.
+- **عناصر كاملة:** تسجيل دخول، ملاحظات آمنة، بطاقات، هويات، رموز TOTP، مرفقات مشفّرة، مجلدات، وسوم، مفضلة، سلة مهملات.
+- **مولّدات:** كلمات مرور قوية + عبارات مرور (passphrase) + مقياس قوة، وTOTP وفق RFC 6238 مع دعم `otpauth://`.
+- **استيراد/تصدير:** CSV، JSON (عام/بشكل Bitwarden)، KeePass XML، نسخ احتياطية مشفّرة بكلمة مرور، وحزم مشاركة آمنة مشفّرة (`share create/open`).
+- **فتح سريع:** PIN يلتفّ حول مفتاح الخزنة (وواجهة جاهزة للبصمة حيث يوفرها النظام)، قفل تلقائي، ومسح تلقائي للحافظة.
+- **لغتان كاملتان:** العربية (RTL كامل) والإنجليزية — الافتراضي لغة النظام، مع خطوط `Noto Sans Arabic, Noto Sans, Inter, Cantarell, Segoe UI` (Pango يشكّل العربية أصلاً).
+
+## 🧱 Architecture / المعمارية
+
+Cargo workspace من مكتبات خاصة بنا:
+
+```
+hush-pmanager/
+├── crates/
+│   ├── hush-crypto/   Argon2id + XChaCha20-Poly1305, vault key & PIN wrapping
+│   ├── hush-model/    items, sync records, provider settings
+│   ├── hush-i18n/     AR/EN translations, system-language detection, RTL
+│   ├── hush-util/     generator, strength, TOTP, clipboard, import/export
+│   ├── hush-vault/    encrypted SQLite vault service + LWW merge engine
+│   └── hush-sync/     JSONBin · Supabase · WebDAV · Git · Dropbox · Drive · Local
+├── apps/hush-pmanager/  CLI always + GTK4/libadwaita GUI (--features gui)
+├── supabase/schema.sql
+├── packaging/           .desktop, icon, AppStream metainfo
+└── scripts/             build-linux.sh · build-windows.ps1 · install-linux.sh
+```
+
+Sync model: كل عنصر سجلٌّ مشفّر مستقل؛ المزامنة = سحب → دمج (آخر كاتب يفوز بـ `(version, updated_at)` مع tombstones للحذف) → دفع. المزوّد لا يرى أي نصّ صريح أبداً.
+
+## 🚀 Quick start (CLI — Windows & Linux)
+
+```bash
+cargo build --release
+./target/release/hush-pmanager init                 # create vault (prompts)
+./target/release/hush-pmanager add GitHub --username you@mail.com --generate --url https://github.com --folder Work
+./target/release/hush-pmanager list
+./target/release/hush-pmanager show GitHub --copy-password   # auto-clears clipboard
+./target/release/hush-pmanager totp GitHub
+./target/release/hush-pmanager generate --length 24
+./target/release/hush-pmanager generate --passphrase --words 5
+./target/release/hush-pmanager doctor
+```
+
+Use `--vault <path>` everywhere to point at another database. For automation/tests you may set `HUSH_MASTER_PASSWORD` (never do this in production shells you share).
+
+## 🖥️ GUI (GNOME-style)
+
+Linux (GNOME/KDE/... — أي بيئة بـ GTK4):
+
+```bash
+sudo apt install libgtk-4-dev libadwaita-1-dev   # Debian/Ubuntu
+# Fedora: sudo dnf install gtk4-devel libadwaita-devel
+./scripts/build-linux.sh
+./target/release/hush-pmanager        # no args → GUI
+./scripts/install-linux.sh            # optional: app-grid entry + icon
+```
+
+Windows: الـ CLI يعمل مباشرة. للواجهة الرسومية ثبّت MSYS2 ثم:
+
+```powershell
+# داخل MSYS2 MinGW64:  pacman -S mingw-w64-x86_64-gtk4 mingw-w64-x86_64-libadwaita mingw-w64-x86_64-pkg-config
+.\scripts\build-windows.ps1 -Gui
+```
+
+The GUI: unlock/create screen (password + optional PIN), Adwaita sidebar (All/Favorites/Trash/folders), live search, item list, full editor (kind/title/username/password+generate+copy/URL/TOTP/folder/tags/favorite/notes/attachments), Sync button, auto-lock watcher, and an EN/عربي toggle that flips RTL instantly.
+
+## 🔄 Sync setup / إعداد المزامنة
+
+Add providers with `provider add` (secrets via `--secret-env VAR` — **recommended** — so nothing secret lands in `hush-pmanager-settings.json`), then run `sync`:
+
+```bash
+# JSONBin.io — create a bin at jsonbin.io, keep your X-Master-Key in the env:
+export JSONBIN_KEY=...            # PowerShell: $env:JSONBIN_KEY="..."
+hush-pmanager provider add --kind jsonbin --name home --secret-env JSONBIN_KEY --option bin_id=YOUR_BIN_ID
+
+# Supabase — run supabase/schema.sql in the SQL editor, then:
+export SUPABASE_KEY=...           # anon (or service) key
+hush-pmanager provider add --kind supabase --name cloud --endpoint https://YOURPROJECT.supabase.co --secret-env SUPABASE_KEY --option table=hush_vault_records
+
+# WebDAV / Nextcloud — endpoint = base URL (file hush-<vault>.json is used):
+export WEBDAV_PASS=...
+hush-pmanager provider add --kind webdav --name nextcloud --endpoint https://cloud.example.com/remote.php/dav/files/me/hush --username me --secret-env WEBDAV_PASS
+
+# Git — a (cloned) repo you control; the encrypted snapshot is committed:
+hush-pmanager provider add --kind git --name gitremote --option path=/path/to/clone --option remote=true
+
+# Dropbox / Google Drive — OAuth bearer token in env:
+hush-pmanager provider add --kind dropbox --name dropbox --secret-env DROPBOX_TOKEN
+hush-pmanager provider add --kind gdrive  --name drive   --secret-env GDRIVE_TOKEN
+
+# Local folder (offline file sync / backup):
+hush-pmanager provider add --kind local --name folder --option path=/path/to/folder
+
+hush-pmanager provider list
+hush-pmanager provider test
+hush-pmanager sync        # pull → merge → push, works provider by provider
+```
+
+⚠️ Important: all devices must use **the same vault** (same master password and vault file lineage) — sync providers carry ciphertexts made by your vault key; they cannot (and must not) decrypt for you. Copy the vault DB itself to a new device first, or export/import.
+
+## 🔐 Security notes
+
+- Wrong password → immediate rejection (canary check). Tampered DB or remote record → AEAD failure.
+- PIN quick-unlock is a convenience wrap for a trusted device profile — your master password remains the real secret.
+- Encrypted backups/shares use a separate passphrase with Argon2id (`HUSHBACKUP1` / `HUSHSHARE1` files).
+- Full threat model: [SECURITY.md](SECURITY.md). Please report issues privately (GitHub Security Advisories).
+
+## 🧪 Development
+
+```bash
+cargo test        # 27+ unit tests: crypto, vault CRUD/merge, TOTP RFC vectors, import/export, sync round-trips
+cargo fmt --all
+cargo clippy -p hush-crypto -p hush-model -p hush-i18n -p hush-util -p hush-vault -p hush-sync -- -D warnings
+cargo build --features gui   # Linux/MSYS2 only (needs system GTK4+libadwaita)
+```
+
+CI builds the core on Windows + Linux and the GUI on Linux for every push.
+
+## 📦 Repository / this release
+
+```bash
+# This folder IS the hush-pmanager git repository (MIT, created locally).
+# Publish it (requires GitHub CLI + login):
+gh repo create hush-pmanager --public --source=. --push
+# …or create an empty repo on github.com named hush-pmanager, then:
+git remote add origin git@github.com:<you>/hush-pmanager.git
+git push -u origin main
+```
+
+## 📄 License
+
+MIT — see [LICENSE](LICENSE). Contributions welcome: [CONTRIBUTING.md](CONTRIBUTING.md).

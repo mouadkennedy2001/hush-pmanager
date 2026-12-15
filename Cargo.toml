@@ -1,0 +1,58 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/hush-crypto",
+    "crates/hush-model",
+    "crates/hush-i18n",
+    "crates/hush-util",
+    "crates/hush-vault",
+    "crates/hush-sync",
+    "apps/hush-pmanager",
+]
+default-members = [
+    "crates/hush-crypto",
+    "crates/hush-model",
+    "crates/hush-i18n",
+    "crates/hush-util",
+    "crates/hush-vault",
+    "crates/hush-sync",
+    "apps/hush-pmanager",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+license = "MIT"
+homepage = "https://github.com/hush-pmanager/hush-pmanager"
+repository = "https://github.com/hush-pmanager/hush-pmanager"
+description = "Offline-first, encrypted, open-source password manager with multi-provider sync (JSONBin, Supabase, WebDAV, Git, Dropbox, Drive). GNOME-style GTK4 UI + full CLI, EN/AR."
+authors = ["hush-pmanager contributors"]
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+base64 = "0.22"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+rand = "0.8"
+zeroize = { version = "1.8", features = ["derive"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+hmac = "0.12"
+sha1 = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+dirs = "5.0"
+sys-locale = "0.3"
+arboard = "3.4"
+roxmltree = "0.20"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+opt-level = 3
+panic = "abort"
