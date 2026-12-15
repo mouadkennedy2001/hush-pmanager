@@ -133,7 +133,8 @@ CI builds the core on Windows + Linux and the GUI on Linux for every push.
 
 **https://github.com/mouadkennedy2001/hush-pmanager** (public, MIT, pinned on the author's profile)
 
-- Latest release (Windows `HushPasswordManager-Setup.exe` installer + `hush-pmanager.exe` + source archives): https://github.com/mouadkennedy2001/hush-pmanager/releases/latest
+- Latest release (Windows `HushPasswordManager-Setup.exe` installer + portable `hush-pmanager-portable.zip` + `hush-pmanager.exe` + source archives): https://github.com/mouadkennedy2001/hush-pmanager/releases/latest
+- Windows portable (`hush-pmanager-portable.zip`): a single static-CRT `hush-pmanager.exe` (no extra DLLs, no install) — unzip and double-click it. With no subcommand, the CLI build opens an interactive bilingual (AR/EN) console menu and stays open; the `--features gui` build opens the GTK4 GUI instead. Use any subcommand (`init`, `add`, `list`, `sync`, …) for scripting.
 - Windows installer (`HushPasswordManager-Setup.exe`): per-user install to `%LOCALAPPDATA%\Programs\HushPasswordManager` — no admin rights, Start-menu/desktop shortcuts, clean uninstall from Settings, and your vault in `%USERPROFILE%\.hush-pmanager` is preserved on uninstall. Rebuild it anytime with Inno Setup 6: `powershell -File scripts\build-installer.ps1` (icon generated from `packaging\hush-pmanager.svg` via `scripts\make-icon.py`).
 - Clone: `git clone https://github.com/mouadkennedy2001/hush-pmanager.git`
 

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 #[command(
     name = "hush-pmanager",
     version,
-    about = "Hush — offline-first encrypted password manager (Rust). No args launches the GUI when built with --features gui.",
+    about = "Hush — offline-first encrypted password manager (Rust). No subcommand: GUI (--features gui) or interactive menu.",
     arg_required_else_help = true
 )]
 pub struct Args {
