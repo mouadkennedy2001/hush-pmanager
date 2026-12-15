@@ -24,8 +24,8 @@ version = "0.1.0"
 edition = "2021"
 rust-version = "1.82"
 license = "MIT"
-homepage = "https://github.com/hush-pmanager/hush-pmanager"
-repository = "https://github.com/hush-pmanager/hush-pmanager"
+homepage = "https://github.com/mouadkennedy2001/hush-pmanager"
+repository = "https://github.com/mouadkennedy2001/hush-pmanager"
 description = "Offline-first, encrypted, open-source password manager with multi-provider sync (JSONBin, Supabase, WebDAV, Git, Dropbox, Drive). GNOME-style GTK4 UI + full CLI, EN/AR."
 authors = ["hush-pmanager contributors"]
 

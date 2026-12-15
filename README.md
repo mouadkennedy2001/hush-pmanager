@@ -4,7 +4,7 @@
 
 An offline-first, encrypted, open-source password manager in Rust. Optional end-to-end encrypted sync (providers only ever see ciphertext), GNOME-style GTK4/libadwaita GUI plus a full CLI on Linux + Windows, full Arabic (RTL) / English UI.
 
-[![CI](https://github.com/hush-pmanager/hush-pmanager/actions/workflows/ci.yml/badge.svg)](https://github.com/hush-pmanager/hush-pmanager/actions/workflows/ci.yml)
+[![CI](https://github.com/mouadkennedy2001/hush-pmanager/actions/workflows/ci.yml/badge.svg)](https://github.com/mouadkennedy2001/hush-pmanager/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
@@ -129,16 +129,12 @@ cargo build --features gui   # Linux/MSYS2 only (needs system GTK4+libadwaita)
 
 CI builds the core on Windows + Linux and the GUI on Linux for every push.
 
-## 📦 Repository / this release
+## 📦 Repository / downloads
 
-```bash
-# This folder IS the hush-pmanager git repository (MIT, created locally).
-# Publish it (requires GitHub CLI + login):
-gh repo create hush-pmanager --public --source=. --push
-# …or create an empty repo on github.com named hush-pmanager, then:
-git remote add origin git@github.com:<you>/hush-pmanager.git
-git push -u origin main
-```
+**https://github.com/mouadkennedy2001/hush-pmanager** (public, MIT, pinned on the author's profile)
+
+- Latest release (Windows `hush-pmanager.exe` + source archives): https://github.com/mouadkennedy2001/hush-pmanager/releases/latest
+- Clone: `git clone https://github.com/mouadkennedy2001/hush-pmanager.git`
 
 ## 📄 License
 

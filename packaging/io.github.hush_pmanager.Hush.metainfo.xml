@@ -22,9 +22,9 @@
   <provides>
     <binary>hush-pmanager</binary>
   </provides>
-  <url type="homepage">https://github.com/hush-pmanager/hush-pmanager</url>
-  <url type="bugtracker">https://github.com/hush-pmanager/hush-pmanager/issues</url>
-  <url type="repository">https://github.com/hush-pmanager/hush-pmanager</url>
+  <url type="homepage">https://github.com/mouadkennedy2001/hush-pmanager</url>
+  <url type="bugtracker">https://github.com/mouadkennedy2001/hush-pmanager/issues</url>
+  <url type="repository">https://github.com/mouadkennedy2001/hush-pmanager</url>
   <releases>
     <release version="0.1.0" date="2026-12-15">
       <summary>First public release: CLI + GTK4 GUI, all sync providers, import/export, TOTP, PIN quick-unlock, secure sharing.</summary>
