@@ -70,6 +70,7 @@ struct State {
     save_btn: gtk4::Button,
     delete_btn: gtk4::Button,
     lang_btn: gtk4::Button,
+    lock_btn: gtk4::Button,
 }
 
 fn css() -> String {
@@ -88,11 +89,84 @@ fn lbl(text: &str) -> gtk4::Label {
     l
 }
 
+/// A symbolic (monochrome) Adwaita icon. The GUI uses system symbolic
+/// icons everywhere — no emoji and no decorative Unicode symbols.
+fn symbolic(name: &str, pixel_size: i32) -> gtk4::Image {
+    let img = gtk4::Image::from_icon_name(name);
+    img.set_pixel_size(pixel_size);
+    img
+}
+
+/// Button with a symbolic icon plus a text label.
+fn icon_button(icon: &str, label: &str) -> gtk4::Button {
+    let b = gtk4::Button::new();
+    b.set_icon_name(icon);
+    b.set_label(label);
+    b
+}
+
+fn lock_label(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Ar => "قفل",
+        Lang::En => "Lock",
+    }
+}
+
+/// When running from the packaged Windows layout
+/// (`<root>\bin\hush-pmanager.exe` with DLLs in `bin\`, data in `share\`
+/// and `lib\`), point GTK/GLib at the bundled data dirs so symbolic icons,
+/// GSettings schemas and pixbuf loaders are found without a system MSYS2.
+/// On a normal Linux install this resolves to the standard prefixes and is
+/// a no-op in practice (guarded by `is_dir` + unset-env checks).
+fn setup_bundled_data_dirs() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let Some(root) = exe.parent().and_then(|bin| bin.parent()) else {
+        return;
+    };
+    let share = root.join("share");
+    if share.is_dir() && std::env::var_os("XDG_DATA_DIRS").is_none() {
+        std::env::set_var("XDG_DATA_DIRS", share);
+    }
+    let loaders = root
+        .join("lib")
+        .join("gdk-pixbuf-2.0")
+        .join("2.10.0")
+        .join("loaders");
+    if loaders.is_dir() && std::env::var_os("GDK_PIXBUF_MODULEDIR").is_none() {
+        std::env::set_var("GDK_PIXBUF_MODULEDIR", loaders);
+    }
+}
+
 pub fn run(vault_arg: Option<PathBuf>) {
+    setup_bundled_data_dirs();
     let app = adw::Application::builder()
         .application_id("io.github.hush_pmanager.Hush")
+        .flags(gtk4::gio::ApplicationFlags::HANDLES_COMMAND_LINE)
         .build();
+    // Accept `--vault <path>` (already parsed by main) instead of GApplication
+    // rejecting it as an unknown option and exiting before any window opens.
+    app.add_main_option(
+        "vault",
+        gtk4::glib::Char(0),
+        gtk4::glib::OptionFlags::empty(),
+        gtk4::glib::OptionArg::String,
+        "Path to the vault database",
+        Some("FILE"),
+    );
+    // Launches with extra tokens (e.g. the `gui` subcommand) arrive here:
+    // just show the window.
+    app.connect_command_line(|app, _cmdline| {
+        app.activate();
+        0
+    });
     app.connect_activate(move |app| {
+        // Single-instance: a second launch forwards here — reuse the window.
+        if let Some(w) = app.active_window() {
+            w.present();
+            return;
+        }
         let vault_path = vault_arg
             .clone()
             .unwrap_or_else(|| crate::handlers::default_vault_path(None));
@@ -102,6 +176,7 @@ pub fn run(vault_arg: Option<PathBuf>) {
     app.run();
 }
 
+#[allow(deprecated)] // StyleContext::add_provider_for_display (deprecated in GTK 4.24, still the portable way)
 fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWindow {
     let provider = gtk4::CssProvider::new();
     provider.load_from_data(&css());
@@ -131,12 +206,14 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
         Lang::Ar => "EN",
         Lang::En => "عربي",
     });
-    let lock_btn = gtk4::Button::with_label("🔒 Lock");
+    let lock_btn = icon_button("object-locked-symbolic", lock_label(lang0));
     header.pack_end(&lang_btn);
     header.pack_end(&lock_btn);
-    window.set_titlebar(Some(&header));
+    // NOTE: AdwApplicationWindow rejects gtk_window_set_titlebar() with a
+    // fatal error, so the header bar lives at the top of the content instead
+    // (the OS/Wayland titlebar shows the window title separately).
     if lang0.is_rtl() {
-        window.set_direction(gtk4::DirectionType::Rtl);
+        window.set_direction(gtk4::TextDirection::Rtl);
     }
 
     let stack = gtk4::Stack::new();
@@ -147,6 +224,7 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     vbox.set_margin_start(6);
     vbox.set_margin_end(6);
     vbox.set_margin_bottom(6);
+    vbox.append(&header);
     vbox.append(&stack);
     vbox.append(&status);
     window.set_content(Some(&vbox));
@@ -155,9 +233,12 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     let unlock_box = gtk4::Box::new(gtk4::Orientation::Vertical, 12);
     unlock_box.set_halign(gtk4::Align::Center);
     unlock_box.set_valign(gtk4::Align::Center);
-    let title_lbl = gtk4::Label::new(Some("🔐 Hush"));
+    let title_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 10);
+    title_row.set_halign(gtk4::Align::Center);
+    title_row.append(&symbolic("object-locked-symbolic", 40));
+    let title_lbl = gtk4::Label::new(Some("Hush"));
     title_lbl.add_css_class("title-big");
-    title_lbl.set_xalign(0.5);
+    title_row.append(&title_lbl);
     let subtitle = lbl(t(
         lang0,
         if vault_exists {
@@ -178,7 +259,7 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     let unlock_btn = gtk4::Button::with_label(t(lang0, "unlock"));
     unlock_btn.add_css_class("suggested-action");
     let unlock_status = lbl("");
-    unlock_box.append(&title_lbl);
+    unlock_box.append(&title_row);
     unlock_box.append(&subtitle);
     unlock_box.append(&pw_entry);
     unlock_box.append(&pw2_entry);
@@ -199,10 +280,17 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     let side_list = gtk4::ListBox::new();
     side_list.add_css_class("navigation-sidebar");
     let mut side_labels: Vec<gtk4::Label> = Vec::new();
-    for key in ["all_items", "favorites", "trash"] {
+    for (key, icon) in [
+        ("all_items", "view-list-symbolic"),
+        ("favorites", "star-filled-symbolic"),
+        ("trash", "user-trash-symbolic"),
+    ] {
         let row = gtk4::ListBoxRow::new();
+        let h = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
+        h.append(&symbolic(icon, 16));
         let l = lbl(t(lang0, key));
-        row.set_child(Some(&l));
+        h.append(&l);
+        row.set_child(Some(&h));
         side_list.append(&row);
         side_labels.push(l);
     }
@@ -249,7 +337,7 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     split.append(&list_sw);
 
     let kind_model = gtk4::StringList::new(&["login", "note", "card", "identity", "totp"]);
-    let ed_kind = gtk4::DropDown::new(Some(kind_model), None);
+    let ed_kind = gtk4::DropDown::new(Some(kind_model), None::<gtk4::Expression>);
     let ed_title = gtk4::Entry::new();
     ed_title.set_placeholder_text(Some(t(lang0, "title")));
     let ed_username = gtk4::Entry::new();
@@ -353,6 +441,7 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
         save_btn: save_btn.clone(),
         delete_btn: delete_btn.clone(),
         lang_btn: lang_btn.clone(),
+        lock_btn: lock_btn.clone(),
     };
     // ---------- Callbacks ----------
     {
@@ -371,9 +460,9 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
         let st = state.clone();
         side_list.connect_row_selected(move |_list, row| {
             let mut f = st.filter.borrow_mut();
-            *f = match row.index() {
-                1 => Filter::Favorites,
-                2 => Filter::Trash,
+            *f = match row.map(|r| r.index()) {
+                Some(1) => Filter::Favorites,
+                Some(2) => Filter::Trash,
                 _ => Filter::All,
             };
             drop(f);
@@ -382,8 +471,8 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     }
     {
         let st = state.clone();
-        st.list_box.connect_row_selected(move |_list, row| {
-            let idx = row.index() as usize;
+        st.list_box.clone().connect_row_selected(move |_list, row| {
+            let idx = row.map(|r| r.index()).unwrap_or(-1) as usize;
             let id = st.row_ids.borrow().get(idx).cloned();
             if let Some(id) = id {
                 *st.current_id.borrow_mut() = Some(id.clone());
@@ -402,7 +491,7 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
     {
         let st = state.clone();
         state.search_entry.connect_search_changed(move |e| {
-            *st.query.borrow_mut() = e.text();
+            *st.query.borrow_mut() = e.text().to_string();
             refresh_list(&st);
         });
     }
@@ -480,7 +569,7 @@ fn build_ui(app: &adw::Application, vault_path: PathBuf) -> adw::ApplicationWind
                 st.stack.set_visible_child_name("unlock");
                 st.status.set_text(t(lang, "locked"));
             }
-            true
+            gtk4::glib::ControlFlow::Continue
         });
     }
     window
@@ -560,14 +649,15 @@ fn do_toggle_lang(st: &State) {
         let _ = crate::handlers::save_settings(&st.vault_path, &s);
     }
     st.window.set_direction(if other.is_rtl() {
-        gtk4::DirectionType::Rtl
+        gtk4::TextDirection::Rtl
     } else {
-        gtk4::DirectionType::Ltr
+        gtk4::TextDirection::Ltr
     });
     st.lang_btn.set_label(match other {
         Lang::Ar => "EN",
         Lang::En => "عربي",
     });
+    st.lock_btn.set_label(lock_label(other));
     let exists = st.vault_path.exists()
         && std::fs::metadata(&st.vault_path)
             .map(|m| m.len() > 0)
@@ -604,7 +694,7 @@ fn do_toggle_lang(st: &State) {
         .folder
         .set_placeholder_text(Some(t(other, "folder")));
     st.editor.tags.set_placeholder_text(Some(t(other, "tags")));
-    st.editor.favorite.set_label(t(other, "favorite"));
+    st.editor.favorite.set_label(Some(t(other, "favorite")));
     for (i, key) in ["all_items", "favorites", "trash"].iter().enumerate() {
         if let Some(l) = st.side_labels.get(i) {
             l.set_text(t(other, key));
@@ -635,7 +725,7 @@ fn index_from_kind(k: ItemKind) -> u32 {
 fn notes_text(ed: &Editor) -> String {
     let buf = ed.notes.buffer();
     let (start, end) = buf.bounds();
-    buf.text(&start, &end, false)
+    buf.text(&start, &end, false).to_string()
 }
 
 fn fill_editor(st: &State, item: &VaultItem) {
@@ -740,12 +830,11 @@ fn refresh_list(st: &State) {
     for item in &items {
         let row = gtk4::ListBoxRow::new();
         let b = gtk4::Box::new(gtk4::Orientation::Vertical, 2);
-        let title_text = if item.favorite {
-            format!("★ {}", item.title)
-        } else {
-            item.title.clone()
-        };
-        let tl = lbl(&title_text);
+        let title_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 6);
+        if item.favorite {
+            title_row.append(&symbolic("star-filled-symbolic", 14));
+        }
+        title_row.append(&lbl(&item.title));
         let sub_text = [item.username.clone(), item.url.clone()]
             .into_iter()
             .filter(|s| !s.is_empty())
@@ -753,7 +842,7 @@ fn refresh_list(st: &State) {
             .join(" · ");
         let sl = lbl(&sub_text);
         sl.add_css_class("subtitle");
-        b.append(&tl);
+        b.append(&title_row);
         b.append(&sl);
         row.set_child(Some(&b));
         st.list_box.append(&row);
@@ -776,7 +865,7 @@ fn refresh_folders(st: &State) {
     for f in folders {
         let stc = st.clone();
         let fname = f.clone();
-        let btn = gtk4::Button::with_label(&format!("📁 {f}"));
+        let btn = icon_button("folder-symbolic", &f);
         btn.add_css_class("flat");
         btn.connect_clicked(move |_| {
             *stc.filter.borrow_mut() = Filter::Folder(fname.clone());
@@ -789,7 +878,7 @@ fn refresh_folders(st: &State) {
 fn do_save(st: &State) {
     let lang = *st.lang.borrow();
     let ed = &st.editor;
-    let title = ed.title.text();
+    let title = ed.title.text().to_string();
     if title.trim().is_empty() {
         set_status(st, &format!("{}!", t(lang, "title")));
         return;
@@ -810,10 +899,10 @@ fn do_save(st: &State) {
     };
     item.kind = kind;
     item.title = title;
-    item.username = ed.username.text();
-    item.password = ed.password.text();
-    item.url = ed.url.text();
-    item.totp_secret = ed.totp.text();
+    item.username = ed.username.text().to_string();
+    item.password = ed.password.text().to_string();
+    item.url = ed.url.text().to_string();
+    item.totp_secret = ed.totp.text().to_string();
     let folder = ed.folder.text();
     item.folder = if folder.trim().is_empty() {
         None
@@ -870,10 +959,10 @@ fn do_sync(st: &State) {
     for (name, r) in &results {
         match r {
             Ok(m) => lines.push(format!(
-                "✓ {name}: +{} ~{}",
+                "OK {name}: +{} ~{}",
                 m.pulled_new, m.applied_updates
             )),
-            Err(e) => lines.push(format!("✗ {name}: {e}")),
+            Err(e) => lines.push(format!("Error {name}: {e}")),
         }
     }
     let all_ok = results.iter().all(|(_, r)| r.is_ok());

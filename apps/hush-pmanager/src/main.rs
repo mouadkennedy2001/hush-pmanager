@@ -32,7 +32,9 @@ fn no_command_vault(argv: &[String]) -> Option<Option<PathBuf>> {
             vault = Some(PathBuf::from(&argv[i + 1]));
             i += 2;
         } else {
-            return None;
+            let v = argv[i].strip_prefix("--vault=")?;
+            vault = Some(PathBuf::from(v));
+            i += 1;
         }
     }
     Some(vault)
@@ -52,6 +54,8 @@ fn main() {
             while i < argv.len() {
                 if argv[i] == "--vault" && i + 1 < argv.len() {
                     vault = Some(PathBuf::from(&argv[i + 1]));
+                } else if let Some(v) = argv[i].strip_prefix("--vault=") {
+                    vault = Some(PathBuf::from(v));
                 }
                 i += 1;
             }

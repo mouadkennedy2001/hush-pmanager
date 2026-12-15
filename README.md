@@ -133,9 +133,11 @@ CI builds the core on Windows + Linux and the GUI on Linux for every push.
 
 **https://github.com/mouadkennedy2001/hush-pmanager** (public, MIT, pinned on the author's profile)
 
-- Latest release (Windows `HushPasswordManager-Setup.exe` installer + portable `hush-pmanager-portable.zip` + `hush-pmanager.exe` + source archives): https://github.com/mouadkennedy2001/hush-pmanager/releases/latest
-- Windows portable (`hush-pmanager-portable.zip`): a single static-CRT `hush-pmanager.exe` (no extra DLLs, no install) — unzip and double-click it. With no subcommand, the CLI build opens an interactive bilingual (AR/EN) console menu and stays open; the `--features gui` build opens the GTK4 GUI instead. Use any subcommand (`init`, `add`, `list`, `sync`, …) for scripting.
-- Windows installer (`HushPasswordManager-Setup.exe`): per-user install to `%LOCALAPPDATA%\Programs\HushPasswordManager` — no admin rights, Start-menu/desktop shortcuts, clean uninstall from Settings, and your vault in `%USERPROFILE%\.hush-pmanager` is preserved on uninstall. Rebuild it anytime with Inno Setup 6: `powershell -File scripts\build-installer.ps1` (icon generated from `packaging\hush-pmanager.svg` via `scripts\make-icon.py`).
+- Latest release (Windows `HushPasswordManager-Setup.exe` installer + portable `hush-pmanager-portable.zip` + source archives): https://github.com/mouadkennedy2001/hush-pmanager/releases/latest
+- v0.2.0 is the full-GUI release: the Windows build is now a GTK4 + libadwaita desktop app (Adwaita symbolic icons, full Arabic/English RTL). It is a GUI-subsystem executable — double-clicking opens the window directly, with no console window behind it. CLI subcommands (`init`, `add`, `list`, `sync`, …) still work when launched from a terminal.
+- Windows portable (`hush-pmanager-portable.zip`): unzip anywhere, then double-click `bin\hush-pmanager.exe`. Keep the bundled `bin\*.dll`, `lib\` and `share\` folders next to it (GTK runtime + Adwaita icons load from there) — the exe alone is not portable. No install needed; works on Windows 10/11 (64-bit).
+- Windows installer (`HushPasswordManager-Setup.exe`): per-user install to `%LOCALAPPDATA%\Programs\HushPasswordManager` — no admin rights, Start-menu/desktop shortcuts, clean uninstall from Settings, and your vault in `%USERPROFILE%\.hush-pmanager` is preserved on uninstall. Rebuild it anytime with Inno Setup 6: `powershell -File scripts\build-gui-windows.ps1` then `powershell -File scripts\build-installer.ps1` (icon generated from `packaging\hush-pmanager.svg` via `scripts\make-icon.py`).
+- The previous v0.1.0 (CLI + interactive console menu, single static exe) remains available at https://github.com/mouadkennedy2001/hush-pmanager/releases/tag/v0.1.0
 - Clone: `git clone https://github.com/mouadkennedy2001/hush-pmanager.git`
 
 ## 📄 License

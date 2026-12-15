@@ -1,4 +1,6 @@
-# Build dist\HushPasswordManager-Setup.exe with Inno Setup (ISCC).
+# Build dist\HushPasswordManager-Setup.exe (GUI installer) with Inno Setup.
+# Prerequisite: stage the GUI app first:
+#   powershell -File scripts\build-gui-windows.ps1
 # Not installed? Inno Setup 6 per-user: download innosetup-6.7.3.exe from
 # https://github.com/jrsoftware/issrc/releases and run it with /CURRENTUSER.
 param([switch]$CompilerOutput)
@@ -6,11 +8,9 @@ $ErrorActionPreference = "Stop"
 $root = Join-Path $PSScriptRoot ".."
 Set-Location $root
 
-$exe = "target\release\hush-pmanager.exe"
-if (-not (Test-Path $exe)) {
-  Write-Host "Building release CLI (cargo build --release)..."
-  cargo build --release -p hush-pmanager
-  if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
+$stagedExe = "dist\gui-app\bin\hush-pmanager.exe"
+if (-not (Test-Path $stagedExe)) {
+  throw "Staged GUI app not found ($stagedExe). Run scripts\build-gui-windows.ps1 first."
 }
 
 $ico = "packaging\hush-pmanager.ico"
